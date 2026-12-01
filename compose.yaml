@@ -1,0 +1,28 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: viablee
+      MYSQL_USER: taller
+      MYSQL_PASSWORD: demo_local
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - datos:/var/lib/mysql
+    healthcheck:
+      test: ["CMD","mysqladmin","ping","-h","localhost"]
+      interval: 5s
+      retries: 30
+      timeout: 3s
+  web:
+    build: .
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      MYSQLHOST: mysql
+      MYSQLDATABASE: viablee
+      MYSQLUSER: taller
+      MYSQLPASSWORD: demo_local
+    depends_on:
+      mysql:
+        condition: service_healthy
+volumes:
+  datos:
