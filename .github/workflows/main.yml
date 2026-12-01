@@ -25,6 +25,8 @@ jobs:
       - name: Probar pantalla, API y MySQL
         run: |
           set -euo pipefail
+          export MYSQL_PWD="$MYSQLPASSWORD"
+          mysql --protocol=TCP -h 127.0.0.1 -uroot viablee -e "SELECT DATABASE(), VERSION()"
           node server.js &
           server=$!
           url=http://localhost:3000
