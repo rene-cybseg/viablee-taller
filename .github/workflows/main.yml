@@ -1,0 +1,48 @@
+name: Verificar taller con MySQL
+on: [push, workflow_dispatch]
+jobs:
+  taller:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: local_ci_demo
+          MYSQL_DATABASE: viablee
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      MYSQLHOST: 127.0.0.1
+      MYSQLDATABASE: viablee
+      MYSQLUSER: root
+      MYSQLPASSWORD: local_ci_demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Probar pantalla, API y MySQL
+        run: |
+          set -euo pipefail
+          node server.js &
+          server=$!
+          url=http://localhost:3000
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 "$url/" | grep -q 'Balanza del taller'
+          curl -fsS "$url/taller.js" | grep -q 'api/talleres/1/respuestas'
+          api="$url/api/talleres/1"
+          curl -fsS "$api/resultados" | jq -e 'length==5'
+          guardar(){ curl -fsS -H 'Content-Type: application/json' -d "$(jq -nc --arg m "$1" --argjson p "$2" '{alias:"Lince21",momento:$m,posicion:$p}')" "$api/respuestas" | jq -e '.guardado'; }
+          guardar inicio -60
+          guardar cierre -10
+          guardar cierre -5
+          curl -fsS "$api/resultados" | jq -e 'map(select(.alias=="Lince21")) == [{"alias":"Lince21","inicio":-60,"cierre":-5}]'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"alias":"Lince21","momento":"inicio","posicion":101}' "$api/respuestas")" = 400
+          export MYSQL_PWD="$MYSQLPASSWORD"
+          mysql -h 127.0.0.1 -uroot viablee -e 'SHOW CREATE TABLE respuestas'
+          test "$(mysql -N -h 127.0.0.1 -uroot viablee -e "SELECT COUNT(*) FROM respuestas WHERE alias='Lince21'")" = 2
+          kill "$server"
+          wait "$server" || true
+          node server.js &
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 "$api/resultados" | tee resultados.json | jq -e 'map(select(.alias=="Lince21"))[0].cierre == -5'
+          jq -r '.[] | [.alias,.inicio,.cierre] | @tsv' resultados.json >> "$GITHUB_STEP_SUMMARY"
